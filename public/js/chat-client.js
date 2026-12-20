@@ -163,6 +163,17 @@ export function createAdaptivePoller({ getLastId, onMessages, onStats, onStatusC
         scheduleNext(POLL_BACKOFF_MS[0]);
       }
     },
+    reload() {
+      backoffIndex = 0;
+      clearTimer();
+      if (!stopped && !document.hidden) {
+        if (inFlight) {
+          scheduleNext(200);
+        } else {
+          void pollOnce();
+        }
+      }
+    },
     stop() {
       stopped = true;
       clearTimer();

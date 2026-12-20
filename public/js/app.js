@@ -6,9 +6,22 @@ import {
   validateRating,
 } from './moderation.js';
 import { postMessage, createAdaptivePoller } from './chat-client.js';
+import {
+  createBreachPuzzle,
+  createBreachState,
+  isCellSelectable,
+  isCellVisited,
+  selectCell,
+  expireBreach,
+  getMatchedPrefixLength,
+  parseHiddenIds,
+  serializeHiddenIds,
+} from './breach.js';
 
 const THEME_STORAGE_KEY = 'motel_theme_v1';
 const HANDLE_STORAGE_KEY = 'motel_handle_v1';
+const HIDDEN_STORAGE_KEY = 'motel_hidden_v1';
+const TOKEN_STORAGE_KEY = 'motel_purge_token_v1';
 
 const portraitBtn = document.getElementById('portrait-btn');
 const lightboxModal = document.getElementById('lightbox-modal');
@@ -30,8 +43,24 @@ const messageInput = document.getElementById('message-input');
 const charCounter = document.getElementById('char-counter');
 const sendBtn = document.getElementById('send-btn');
 const composerStatus = document.getElementById('composer-status');
+const elevateBtn = document.getElementById('elevate-btn');
+const restoreHiddenBtn = document.getElementById('restore-hidden-btn');
+const breachModal = document.getElementById('breach-modal');
+const breachClose = document.getElementById('breach-close');
+const breachTimerEl = document.getElementById('breach-timer');
+const breachBufferEl = document.getElementById('breach-buffer');
+const breachMatrixEl = document.getElementById('breach-matrix');
+const breachSequenceEl = document.getElementById('breach-sequence');
+const breachResultEl = document.getElementById('breach-result');
+const breachRetryBtn = document.getElementById('breach-retry');
+const breachDeployBtn = document.getElementById('breach-deploy');
 
 const seenIds = new Set();
+let hiddenIds = parseHiddenIds(safeStorageGet(HIDDEN_STORAGE_KEY));
+let purgeToken = safeStorageGet(TOKEN_STORAGE_KEY) === '1' ? 1 : 0;
+let breachState = null;
+let breachDeadlineMs = 0;
+let breachTickId = null;
 let lastMessageId = null;
 let selectedRating = 5;
 let isSending = false;
@@ -93,8 +122,12 @@ lightboxModal.addEventListener('click', (e) => {
   if (e.target === lightboxModal) closeLightbox();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !lightboxModal.hidden) {
-    closeLightbox();
+  if (e.key === 'Escape') {
+    if (!breachModal.hidden) {
+      closeBreachModal();
+    } else if (!lightboxModal.hidden) {
+      closeLightbox();
+    }
   }
 });
 
@@ -344,6 +377,7 @@ function scrollToBottom() {
 function createMessageRow(msg) {
   const row = document.createElement('div');
   row.className = 'msg-line msg-chat';
+  row.dataset.msgId = String(msg.id);
   if (typeof msg.body === 'string' && msg.body.startsWith('>')) {
     row.classList.add('msg-greentext');
   }
@@ -366,8 +400,26 @@ function createMessageRow(msg) {
   bodyEl.className = 'msg-body';
   bodyEl.textContent = msg.body;
 
-  row.append(timeEl, handleEl, starsEl, bodyEl);
+  const delBtn = document.createElement('button');
+  delBtn.type = 'button';
+  delBtn.className = 'btn msg-del-btn';
+  delBtn.dataset.msgId = String(msg.id);
+  delBtn.setAttribute('aria-label', `Hide review from ${msg.username} locally`);
+  delBtn.textContent = '[ DEL ]';
+
+  row.append(timeEl, handleEl, starsEl, bodyEl, delBtn);
   return row;
+}
+
+function showEmptyFeedMessage(text) {
+  let emptyEl = document.getElementById('chat-empty');
+  if (!emptyEl) {
+    emptyEl = document.createElement('div');
+    emptyEl.className = 'empty-state';
+    emptyEl.id = 'chat-empty';
+    chatFeed.appendChild(emptyEl);
+  }
+  emptyEl.textContent = text;
 }
 
 function appendMessages(messages, isInitialLoad) {
@@ -382,19 +434,21 @@ function appendMessages(messages, isInitialLoad) {
     if (lastMessageId === null || msg.id > lastMessageId) {
       lastMessageId = msg.id;
     }
+    if (hiddenIds.has(msg.id)) continue;
     frag.appendChild(createMessageRow(msg));
     newlyAdded.push(msg);
   }
 
   if (newlyAdded.length === 0) {
-    if (isInitialLoad && seenIds.size === 0 && chatEmpty) {
-      chatEmpty.textContent = 'No guest reviews yet. Be the first to rate Sunset Motel.';
+    if (isInitialLoad && !chatFeed.querySelector('.msg-line')) {
+      showEmptyFeedMessage('No guest reviews yet. Be the first to rate Sunset Motel.');
     }
     return;
   }
 
-  if (chatEmpty && chatEmpty.parentNode) {
-    chatEmpty.remove();
+  const currentEmpty = document.getElementById('chat-empty');
+  if (currentEmpty) {
+    currentEmpty.remove();
   }
 
   chatFeed.appendChild(frag);
@@ -410,6 +464,216 @@ function appendMessages(messages, isInitialLoad) {
     chatAnnouncer.textContent = `${latest.username} (${latest.rating} stars): ${latest.body}`;
   }
 }
+
+/* --- Breach Protocol & Client-Side Local Purge --- */
+function syncPurgeUi() {
+  const armed = purgeToken > 0;
+  chatFeed.classList.toggle('is-purge-armed', armed);
+  elevateBtn.textContent = armed ? '[ LOCAL PURGE: 1 ]' : '[ ELEVATE ACCESS ]';
+  elevateBtn.classList.toggle('is-armed', armed);
+
+  restoreHiddenBtn.hidden = hiddenIds.size === 0;
+  restoreHiddenBtn.textContent = `[ RESTORE (${hiddenIds.size}) ]`;
+}
+
+function stopBreachTimer() {
+  if (breachTickId !== null) {
+    window.clearInterval(breachTickId);
+    breachTickId = null;
+  }
+}
+
+function updateBreachTimerDisplay(msRemaining) {
+  const clamped = Math.max(0, msRemaining);
+  breachTimerEl.textContent = `${(clamped / 1000).toFixed(1)}s`;
+  breachTimerEl.classList.toggle('is-urgent', clamped < 10000);
+}
+
+function startBreachTimer() {
+  if (breachTickId !== null || !breachState) return;
+  breachDeadlineMs = Date.now() + breachState.durationMs;
+  breachTickId = window.setInterval(() => {
+    const remaining = breachDeadlineMs - Date.now();
+    if (remaining <= 0) {
+      stopBreachTimer();
+      updateBreachTimerDisplay(0);
+      breachState = expireBreach(breachState);
+      renderBreachState();
+      return;
+    }
+    updateBreachTimerDisplay(remaining);
+  }, 100);
+}
+
+function renderBreachState() {
+  if (!breachState) return;
+
+  breachBufferEl.textContent = '';
+  for (let i = 0; i < breachState.bufferSize; i += 1) {
+    const slot = document.createElement('span');
+    const val = breachState.buffer[i];
+    slot.className = val ? 'breach-slot is-filled' : 'breach-slot';
+    slot.textContent = val || '--';
+    breachBufferEl.appendChild(slot);
+  }
+
+  const matchedLen = getMatchedPrefixLength(breachState.buffer, breachState.sequence);
+  breachSequenceEl.textContent = '';
+  for (let i = 0; i < breachState.sequence.length; i += 1) {
+    const byteEl = document.createElement('span');
+    byteEl.className = i < matchedLen ? 'breach-seq-byte is-matched' : 'breach-seq-byte';
+    byteEl.textContent = breachState.sequence[i];
+    breachSequenceEl.appendChild(byteEl);
+  }
+
+  breachMatrixEl.textContent = '';
+  for (let r = 0; r < breachState.matrix.length; r += 1) {
+    for (let c = 0; c < breachState.matrix[r].length; c += 1) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.row = String(r);
+      btn.dataset.col = String(c);
+      btn.textContent = breachState.matrix[r][c];
+
+      const visited = isCellVisited(breachState, r, c);
+      const selectable = isCellSelectable(breachState, r, c);
+      if (visited) {
+        btn.className = 'breach-cell is-spent';
+        btn.disabled = true;
+      } else if (selectable) {
+        btn.className = 'breach-cell is-axis';
+        btn.disabled = false;
+      } else {
+        btn.className = 'breach-cell';
+        btn.disabled = true;
+      }
+      breachMatrixEl.appendChild(btn);
+    }
+  }
+
+  breachResultEl.classList.remove('is-won', 'is-lost');
+  breachRetryBtn.hidden = true;
+  breachDeployBtn.hidden = true;
+
+  if (breachState.status === 'won') {
+    stopBreachTimer();
+    breachResultEl.textContent = 'ACCESS GRANTED // +1 LOCAL PURGE TOKEN';
+    breachResultEl.classList.add('is-won');
+    breachDeployBtn.hidden = false;
+    breachDeployBtn.focus();
+  } else if (breachState.status === 'lost') {
+    stopBreachTimer();
+    breachResultEl.textContent =
+      breachState.reason === 'TIMEOUT'
+        ? 'BREACH FAILED // TIMEOUT'
+        : 'BREACH FAILED // BUFFER EXHAUSTED';
+    breachResultEl.classList.add('is-lost');
+    breachRetryBtn.hidden = false;
+    breachRetryBtn.focus();
+  } else {
+    breachResultEl.textContent =
+      breachState.status === 'ready'
+        ? 'SELECT ANY CELL ON ROW 1 TO START'
+        : `ACTIVE ${breachState.axis === 'row' ? 'ROW' : 'COL'} ${breachState.activeIndex + 1}`;
+  }
+}
+
+function initNewBreach() {
+  stopBreachTimer();
+  breachState = createBreachState(createBreachPuzzle());
+  updateBreachTimerDisplay(breachState.durationMs);
+  renderBreachState();
+}
+
+function openBreachModal() {
+  initNewBreach();
+  breachModal.hidden = false;
+  const firstActive = breachMatrixEl.querySelector('.breach-cell.is-axis');
+  if (firstActive) {
+    firstActive.focus();
+  } else {
+    breachClose.focus();
+  }
+}
+
+function closeBreachModal() {
+  if (breachModal.hidden) return;
+  stopBreachTimer();
+  breachModal.hidden = true;
+  elevateBtn.focus();
+}
+
+elevateBtn.addEventListener('click', () => {
+  if (purgeToken > 0) {
+    setComposerStatus('Local purge armed — click [ DEL ] on any review.', 'ok');
+    return;
+  }
+  openBreachModal();
+});
+
+breachClose.addEventListener('click', closeBreachModal);
+breachModal.addEventListener('click', (e) => {
+  if (e.target === breachModal) closeBreachModal();
+});
+
+breachMatrixEl.addEventListener('click', (e) => {
+  const btn = e.target.closest('.breach-cell');
+  if (!btn || !breachState) return;
+  const r = Number(btn.dataset.row);
+  const c = Number(btn.dataset.col);
+  const wasReady = breachState.status === 'ready';
+  const res = selectCell(breachState, r, c);
+  if (!res.ok) return;
+  breachState = res.state;
+  if (wasReady && breachState.status === 'active') {
+    startBreachTimer();
+  }
+  renderBreachState();
+});
+
+breachRetryBtn.addEventListener('click', initNewBreach);
+breachDeployBtn.addEventListener('click', () => {
+  purgeToken = 1;
+  safeStorageSet(TOKEN_STORAGE_KEY, '1');
+  syncPurgeUi();
+  closeBreachModal();
+  setComposerStatus('Local purge armed — click [ DEL ] on any review.', 'ok');
+});
+
+chatFeed.addEventListener('click', (e) => {
+  const delBtn = e.target.closest('.msg-del-btn');
+  if (!delBtn || purgeToken <= 0) return;
+  const msgId = Number(delBtn.dataset.msgId);
+  if (!Number.isSafeInteger(msgId) || msgId <= 0) return;
+
+  hiddenIds.add(msgId);
+  safeStorageSet(HIDDEN_STORAGE_KEY, serializeHiddenIds(hiddenIds));
+  purgeToken = 0;
+  safeStorageSet(TOKEN_STORAGE_KEY, '0');
+
+  const row = delBtn.closest('.msg-line');
+  if (row) row.remove();
+  if (!chatFeed.querySelector('.msg-line')) {
+    showEmptyFeedMessage('All visible reviews hidden locally.');
+  }
+
+  syncPurgeUi();
+  setComposerStatus('Review hidden locally (this browser only).', 'ok');
+});
+
+restoreHiddenBtn.addEventListener('click', () => {
+  hiddenIds = new Set();
+  safeStorageSet(HIDDEN_STORAGE_KEY, serializeHiddenIds(hiddenIds));
+  seenIds.clear();
+  lastMessageId = null;
+  chatFeed.textContent = '';
+  showEmptyFeedMessage('Restoring reviews...');
+  syncPurgeUi();
+  poller.reload();
+  setComposerStatus('Local hidden filter cleared.', 'ok');
+});
+
+syncPurgeUi();
 
 chatFeed.addEventListener('scroll', () => {
   if (isNearBottom()) {
