@@ -202,16 +202,23 @@ body[data-theme="light"] .portrait-btn:hover {
   width: 100%;
   max-width: 430px;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: 4px;
   padding: 6px 10px;
   background: var(--bg-panel);
   border: 1px solid var(--rail-outer);
   border-left: 3px solid var(--rail-inner);
   font-size: 12px;
   line-height: 1.4;
+}
+
+.relay-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 
 .relay-label {
