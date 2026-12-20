@@ -487,6 +487,16 @@ body[data-theme="light"] .topbar-theme-btn:hover:not(:disabled) {
   align-items: center;
 }
 
+.msg-deleted {
+  grid-template-columns: auto auto 1fr;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.msg-deleted .msg-handle {
+  color: var(--text-muted);
+}
+
 .msg-time {
   color: var(--text-muted);
   font-size: 12px;

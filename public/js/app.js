@@ -20,7 +20,8 @@ import {
 
 const THEME_STORAGE_KEY = 'motel_theme_v1';
 const HANDLE_STORAGE_KEY = 'motel_handle_v1';
-const HIDDEN_STORAGE_KEY = 'motel_hidden_v1';
+// let them think they're netrunners.
+const HIDDEN_STORAGE_KEY = 'local_placebo_deleted';
 const TOKEN_STORAGE_KEY = 'motel_purge_token_v1';
 
 const portraitBtn = document.getElementById('portrait-btn');
@@ -44,7 +45,6 @@ const charCounter = document.getElementById('char-counter');
 const sendBtn = document.getElementById('send-btn');
 const composerStatus = document.getElementById('composer-status');
 const elevateBtn = document.getElementById('elevate-btn');
-const restoreHiddenBtn = document.getElementById('restore-hidden-btn');
 const breachModal = document.getElementById('breach-modal');
 const breachClose = document.getElementById('breach-close');
 const breachTimerEl = document.getElementById('breach-timer');
@@ -374,7 +374,31 @@ function scrollToBottom() {
   newMessagesBtn.hidden = true;
 }
 
+function createDeletedRow(msg) {
+  const row = document.createElement('div');
+  row.className = 'msg-line msg-chat msg-deleted';
+  row.dataset.msgId = String(msg.id);
+
+  const timeEl = document.createElement('span');
+  timeEl.className = 'msg-time';
+  timeEl.textContent = formatTime(msg.created_at);
+
+  const handleEl = document.createElement('span');
+  handleEl.className = 'msg-handle';
+  handleEl.textContent = '<SYSTEM>:';
+
+  const bodyEl = document.createElement('span');
+  bodyEl.className = 'msg-body';
+  bodyEl.textContent = '[COMMENT DELETED BY ADMIN]';
+
+  row.append(timeEl, handleEl, bodyEl);
+  return row;
+}
+
 function createMessageRow(msg) {
+  if (hiddenIds.has(msg.id)) {
+    return createDeletedRow(msg);
+  }
   const row = document.createElement('div');
   row.className = 'msg-line msg-chat';
   row.dataset.msgId = String(msg.id);
@@ -434,7 +458,6 @@ function appendMessages(messages, isInitialLoad) {
     if (lastMessageId === null || msg.id > lastMessageId) {
       lastMessageId = msg.id;
     }
-    if (hiddenIds.has(msg.id)) continue;
     frag.appendChild(createMessageRow(msg));
     newlyAdded.push(msg);
   }
@@ -471,9 +494,6 @@ function syncPurgeUi() {
   chatFeed.classList.toggle('is-purge-armed', armed);
   elevateBtn.textContent = armed ? '[ LOCAL PURGE: 1 ]' : '[ ELEVATE ACCESS ]';
   elevateBtn.classList.toggle('is-armed', armed);
-
-  restoreHiddenBtn.hidden = hiddenIds.size === 0;
-  restoreHiddenBtn.textContent = `[ RESTORE (${hiddenIds.size}) ]`;
 }
 
 function stopBreachTimer() {
@@ -646,31 +666,37 @@ chatFeed.addEventListener('click', (e) => {
   const msgId = Number(delBtn.dataset.msgId);
   if (!Number.isSafeInteger(msgId) || msgId <= 0) return;
 
+  // let them think they're netrunners.
   hiddenIds.add(msgId);
   safeStorageSet(HIDDEN_STORAGE_KEY, serializeHiddenIds(hiddenIds));
   purgeToken = 0;
   safeStorageSet(TOKEN_STORAGE_KEY, '0');
 
   const row = delBtn.closest('.msg-line');
-  if (row) row.remove();
-  if (!chatFeed.querySelector('.msg-line')) {
-    showEmptyFeedMessage('All visible reviews hidden locally.');
+  if (row) {
+    const timeText = row.querySelector('.msg-time')?.textContent || '[--:--]';
+    const deletedRow = document.createElement('div');
+    deletedRow.className = 'msg-line msg-chat msg-deleted';
+    deletedRow.dataset.msgId = String(msgId);
+
+    const timeEl = document.createElement('span');
+    timeEl.className = 'msg-time';
+    timeEl.textContent = timeText;
+
+    const handleEl = document.createElement('span');
+    handleEl.className = 'msg-handle';
+    handleEl.textContent = '<SYSTEM>:';
+
+    const bodyEl = document.createElement('span');
+    bodyEl.className = 'msg-body';
+    bodyEl.textContent = '[COMMENT DELETED BY ADMIN]';
+
+    deletedRow.append(timeEl, handleEl, bodyEl);
+    row.replaceWith(deletedRow);
   }
 
   syncPurgeUi();
-  setComposerStatus('Review hidden locally (this browser only).', 'ok');
-});
-
-restoreHiddenBtn.addEventListener('click', () => {
-  hiddenIds = new Set();
-  safeStorageSet(HIDDEN_STORAGE_KEY, serializeHiddenIds(hiddenIds));
-  seenIds.clear();
-  lastMessageId = null;
-  chatFeed.textContent = '';
-  showEmptyFeedMessage('Restoring reviews...');
-  syncPurgeUi();
-  poller.reload();
-  setComposerStatus('Local hidden filter cleared.', 'ok');
+  setComposerStatus('Comment deleted.', 'ok');
 });
 
 syncPurgeUi();
