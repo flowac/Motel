@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sunset Motel</title>
+    <meta
+      name="description"
+      content="Sunset Motel — Live 77Net/Review Badlands terminal board."
+    />
+    <link rel="stylesheet" href="/styles/terminal.css" />
+    <script src="/js/theme-init.js"></script>
+  </head>
+  <body>
+    <main class="split-shell">
+      <!-- Left Pane: Title + Framed Artwork -->
+      <section class="pane pane-left" aria-label="Sunset Motel">
+        <div class="hero-stack">
+          <h1 class="hero-title">Sunset Motel</h1>
+          <div class="terminal-outer portrait-frame">
+            <div class="terminal-inner portrait-inner">
+              <button
+                type="button"
+                class="portrait-btn"
+                id="portrait-btn"
+                aria-label="Open Sunset Motel photo in Media Inspector"
+              >
+                <img
+                  src="/assets/motel.webp"
+                  alt="Sunset Motel in the Cyberpunk 2077 Badlands glowing amber against the dusk desert sky"
+                  width="1200"
+                  height="1600"
+                  class="portrait-img"
+                />
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Pane: Live Review Terminal -->
+      <section class="pane pane-right" aria-label="Live Review Terminal">
+        <div class="terminal-outer chat-terminal">
+          <div class="terminal-inner chat-inner">
+            <header class="terminal-header">
+              <div class="terminal-header-row">
+                <div class="terminal-heading-group">
+                  <span class="terminal-net-title">77Net/Review</span>
+                  <span class="terminal-channel">// #sunset-motel</span>
+                </div>
+                <div class="terminal-controls">
+                  <span
+                    id="rating-summary"
+                    class="status-chip rating-chip"
+                    aria-label="Average rating: no reviews yet"
+                  >
+                    ★ -- (0)
+                  </span>
+                  <span
+                    id="status-chip"
+                    class="status-chip is-live"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    LIVE
+                  </span>
+                  <button
+                    type="button"
+                    id="theme-toggle"
+                    class="btn topbar-theme-btn"
+                    aria-pressed="false"
+                  >
+                    LIGHT
+                  </button>
+                </div>
+              </div>
+              <hr class="terminal-divider" />
+            </header>
+
+            <div class="chat-feed-wrap">
+              <div
+                id="chat-feed"
+                class="chat-log"
+                role="log"
+                aria-label="Guest reviews"
+              >
+                <div class="empty-state" id="chat-empty">
+                  Connecting to #sunset-motel...
+                </div>
+              </div>
+              <button
+                type="button"
+                id="new-messages-btn"
+                class="btn new-messages-btn"
+                hidden
+              >
+                [ NEW REVIEWS ↓ ]
+              </button>
+              <div
+                id="chat-announcer"
+                class="sr-only"
+                aria-live="polite"
+                aria-atomic="true"
+              ></div>
+            </div>
+
+            <form id="chat-form" class="chat-composer" novalidate>
+              <div class="composer-meta-row">
+                <div class="composer-handle-row">
+                  <label for="handle-input" class="composer-label">HANDLE:</label>
+                  <input
+                    id="handle-input"
+                    name="username"
+                    type="text"
+                    class="terminal-input handle-input"
+                    autocomplete="nickname"
+                    spellcheck="false"
+                    placeholder="zero_kelvin"
+                  />
+                  <button
+                    type="button"
+                    id="reroll-handle-btn"
+                    class="btn btn-reroll"
+                    aria-label="Reroll random handle"
+                  >
+                    [ REROLL ]
+                  </button>
+                </div>
+
+                <div class="composer-rating-row">
+                  <span id="rating-label" class="composer-label">RATING:</span>
+                  <div
+                    id="rating-picker"
+                    class="star-picker"
+                    role="radiogroup"
+                    aria-labelledby="rating-label"
+                  >
+                    <button type="button" class="star-btn is-filled" role="radio" aria-checked="false" data-rating="1" aria-label="1 star">★</button>
+                    <button type="button" class="star-btn is-filled" role="radio" aria-checked="false" data-rating="2" aria-label="2 stars">★</button>
+                    <button type="button" class="star-btn is-filled" role="radio" aria-checked="false" data-rating="3" aria-label="3 stars">★</button>
+                    <button type="button" class="star-btn is-filled" role="radio" aria-checked="false" data-rating="4" aria-label="4 stars">★</button>
+                    <button type="button" class="star-btn is-filled" role="radio" aria-checked="true" data-rating="5" aria-label="5 stars">★</button>
+                  </div>
+                  <span id="rating-readout" class="rating-readout">5/5</span>
+                </div>
+              </div>
+
+              <div class="composer-input-row">
+                <label for="message-input" class="sr-only">Review</label>
+                <input
+                  id="message-input"
+                  name="body"
+                  type="text"
+                  class="terminal-input message-input"
+                  autocomplete="off"
+                  placeholder="Leave a Badlands review for Sunset Motel... (max 140 chars, no links)"
+                />
+                <span id="char-counter" class="char-counter" aria-live="off">
+                  0/140
+                </span>
+                <button type="submit" id="send-btn" class="btn btn-send">
+                  [ SEND ]
+                </button>
+              </div>
+
+              <div
+                id="composer-status"
+                class="composer-status"
+                role="status"
+                aria-live="polite"
+              ></div>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 77arc-style Media Inspector Lightbox -->
+    <div
+      id="lightbox-modal"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="lightbox-title"
+      hidden
+    >
+      <div class="modal-box lightbox-box">
+        <div class="modal-header">
+          <h2 id="lightbox-title" class="modal-title">Media Inspector</h2>
+          <button type="button" id="lightbox-close" class="btn">
+            Close [Esc]
+          </button>
+        </div>
+        <div class="modal-body">
+          <img
+            src="/assets/motel.webp"
+            alt="Sunset Motel in the Cyberpunk 2077 Badlands glowing amber against the dusk desert sky"
+            class="lightbox-img"
+          />
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/js/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "sunset-motel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Sunset Motel — Cyberpunk Badlands live review board for Cloudflare Pages + D1",
+  "scripts": {
+    "dev": "node scripts/dev-server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "node --check public/js/*.js functions/_lib/*.js functions/api/*.js scripts/*.mjs"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
